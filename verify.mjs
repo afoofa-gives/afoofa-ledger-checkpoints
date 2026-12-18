@@ -121,6 +121,7 @@ function checkRules(entries) {
   const capLines = /* @__PURE__ */ new Map();
   const balances = /* @__PURE__ */ new Map();
   const shortlists = /* @__PURE__ */ new Map();
+  const specials = /* @__PURE__ */ new Map();
   const castByCycle = /* @__PURE__ */ new Map();
   const accrued = /* @__PURE__ */ new Map();
   const closedPools = [];
@@ -222,6 +223,20 @@ function checkRules(entries) {
         if (e.cycleId) shortlists.set(e.cycleId, list.map((s) => s.projectId));
         break;
       }
+      case "special_cause_added": {
+        const cycleId = e.cycleId ?? "";
+        const projectId = String(p.projectId);
+        const list = shortlists.get(cycleId);
+        if (!list) problems.push({ entryId: e.id, check: "votes", message: `a Special Cause for ${cycleId}, which isn't open` });
+        else if (closed.has(cycleId)) problems.push({ entryId: e.id, check: "votes", message: `a Special Cause added after ${cycleId} closed` });
+        else if (specials.has(cycleId)) problems.push({ entryId: e.id, check: "votes", message: `a second Special Cause for ${cycleId}` });
+        else if (list.includes(projectId)) problems.push({ entryId: e.id, check: "votes", message: `a Special Cause already on ${cycleId}'s shortlist` });
+        else {
+          specials.set(cycleId, projectId);
+          shortlists.set(cycleId, [...list, projectId]);
+        }
+        break;
+      }
       case "vote_accrued":
         if (e.cycleId) accrued.set(e.cycleId, (accrued.get(e.cycleId) ?? 0) + e.amountCents);
         break;
@@ -275,14 +290,32 @@ function checkRules(entries) {
         if (!c) {
           problems.push({ entryId: e.id, check: "winners", message: `${cycleId} was confirmed before it closed` });
         } else {
-          const eligible = rank(c.tally.filter((t) => !excluded.has(t.projectId) && t.votes > 0));
+          const specialId = specials.get(cycleId) ?? null;
+          const totalVotes = c.tally.reduce((s, t) => s + t.votes, 0);
+          const specialVotes = specialId ? c.tally.find((t) => t.projectId === specialId)?.votes ?? 0 : 0;
+          const specialCounted = specialId !== null && !excluded.has(specialId) && specialVotes > 0;
+          const specialCents = specialCounted ? Number(BigInt(c.poolCents) * BigInt(specialVotes) / BigInt(totalVotes)) : 0;
+          const rest = c.poolCents - specialCents;
+          const eligible = rank(c.tally.filter((t) => t.projectId !== specialId && !excluded.has(t.projectId) && t.votes > 0));
           const top = eligible[0]?.votes ?? 0;
           const tied = top > 0 ? eligible.filter((t) => t.votes === top) : [];
-          const share = tied.length ? Math.floor(c.poolCents / tied.length) : 0;
-          const expected = tied.map((t) => ({ projectId: t.projectId, votes: t.votes, amountCents: share }));
-          const got = winners.map((w) => ({ projectId: w.projectId, votes: w.votes, amountCents: w.amountCents }));
-          const carry = c.poolCents - share * tied.length;
-          if (canonicalJson(got) !== canonicalJson(expected) || p.carriedCents !== carry || p.tie !== tied.length > 1 || e.amountCents !== share * tied.length) {
+          const share = tied.length ? Math.floor(rest / tied.length) : 0;
+          const expected = tied.map((t) => ({
+            projectId: t.projectId,
+            votes: t.votes,
+            amountCents: share
+          }));
+          const specialAward = specialCounted ? { projectId: specialId, votes: specialVotes, amountCents: specialCents } : null;
+          if (specialAward) expected.push({ ...specialAward, special: true });
+          const got = winners.map((w) => ({
+            projectId: w.projectId,
+            votes: w.votes,
+            amountCents: w.amountCents,
+            ...w.special === void 0 ? {} : { special: w.special }
+          }));
+          const specialRecorded = specialId ? canonicalJson(p.special ?? null) === canonicalJson(specialAward) : p.special === void 0;
+          const carry = rest - share * tied.length;
+          if (canonicalJson(got) !== canonicalJson(expected) || !specialRecorded || p.carriedCents !== carry || p.tie !== tied.length > 1 || e.amountCents !== share * tied.length + specialCents) {
             problems.push({ entryId: e.id, check: "winners", message: `${cycleId}'s winners don't follow from its tally and pool` });
           }
         }
