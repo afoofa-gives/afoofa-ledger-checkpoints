@@ -122,6 +122,7 @@ function checkRules(entries) {
   const balances = /* @__PURE__ */ new Map();
   const shortlists = /* @__PURE__ */ new Map();
   const specials = /* @__PURE__ */ new Map();
+  const mostVotes = /* @__PURE__ */ new Set();
   const castByCycle = /* @__PURE__ */ new Map();
   const accrued = /* @__PURE__ */ new Map();
   const closedPools = [];
@@ -231,7 +232,10 @@ function checkRules(entries) {
         else if (closed.has(cycleId)) problems.push({ entryId: e.id, check: "votes", message: `a Special Cause added after ${cycleId} closed` });
         else if (specials.has(cycleId)) problems.push({ entryId: e.id, check: "votes", message: `a second Special Cause for ${cycleId}` });
         else if (list.includes(projectId)) problems.push({ entryId: e.id, check: "votes", message: `a Special Cause already on ${cycleId}'s shortlist` });
+        else if (p.rule !== void 0 && p.rule !== "most_votes")
+          problems.push({ entryId: e.id, check: "votes", message: `a Special Cause for ${cycleId} under a rule this verifier doesn't know: download the latest copy` });
         else {
+          if (p.rule === "most_votes") mostVotes.add(cycleId);
           specials.set(cycleId, projectId);
           shortlists.set(cycleId, [...list, projectId]);
         }
@@ -291,21 +295,23 @@ function checkRules(entries) {
           problems.push({ entryId: e.id, check: "winners", message: `${cycleId} was confirmed before it closed` });
         } else {
           const specialId = specials.get(cycleId) ?? null;
+          const competes = mostVotes.has(cycleId);
           const totalVotes = c.tally.reduce((s, t) => s + t.votes, 0);
           const specialVotes = specialId ? c.tally.find((t) => t.projectId === specialId)?.votes ?? 0 : 0;
-          const specialCounted = specialId !== null && !excluded.has(specialId) && specialVotes > 0;
+          const specialCounted = specialId !== null && !competes && !excluded.has(specialId) && specialVotes > 0;
           const specialCents = specialCounted ? Number(BigInt(c.poolCents) * BigInt(specialVotes) / BigInt(totalVotes)) : 0;
           const rest = c.poolCents - specialCents;
-          const eligible = rank(c.tally.filter((t) => t.projectId !== specialId && !excluded.has(t.projectId) && t.votes > 0));
+          const eligible = rank(c.tally.filter((t) => (competes || t.projectId !== specialId) && !excluded.has(t.projectId) && t.votes > 0));
           const top = eligible[0]?.votes ?? 0;
           const tied = top > 0 ? eligible.filter((t) => t.votes === top) : [];
           const share = tied.length ? Math.floor(rest / tied.length) : 0;
-          const expected = tied.map((t) => ({
+          const expected = tied.filter((t) => t.projectId !== specialId).map((t) => ({
             projectId: t.projectId,
             votes: t.votes,
             amountCents: share
           }));
-          const specialAward = specialCounted ? { projectId: specialId, votes: specialVotes, amountCents: specialCents } : null;
+          const specialWon = competes && tied.some((t) => t.projectId === specialId);
+          const specialAward = specialCounted || specialWon ? { projectId: specialId, votes: specialVotes, amountCents: specialWon ? share : specialCents } : null;
           if (specialAward) expected.push({ ...specialAward, special: true });
           const got = winners.map((w) => ({
             projectId: w.projectId,
