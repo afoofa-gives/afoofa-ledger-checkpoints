@@ -11,12 +11,12 @@ This repository holds:
 
 There are two chains:
 
-- **`live`:** real gifts and votes, from the private beta's first gift on 19 November 2026. This is the ledger afoofa's [transparency page](https://afoofa-platform.vercel.app/transparency) publishes.
+- **`live`:** real gifts and votes, from the private beta's first gift on 19 November 2026. This is the ledger afoofa's [transparency page](https://afoofagives.org/transparency) publishes.
 - **`test`:** test-mode gifts made before launch (October to November 2026). It's closed: nothing is added to it, and its checkpoints stay here for the record.
 
 ## Verify the ledger yourself
 
-1. **Download the ledger.** On afoofa's [transparency page](https://afoofa-platform.vercel.app/transparency), download each monthly ledger file (for example `2026-11.json`).
+1. **Download the ledger.** On afoofa's [transparency page](https://afoofagives.org/transparency), download each monthly ledger file (for example `2026-11.json`).
 2. **Download the verifier and a checkpoint** from this repository: `verify.mjs`, and the newest file under `checkpoints/live/`.
 3. **Run it:**
 
@@ -26,7 +26,7 @@ There are two chains:
 
    It prints the number of entries, the newest entry's id and hash, whether the checkpoint matched, and `OK: the export verifies`, or the first problem it finds and `FAILED.`
 
-   Give it every monthly file, oldest first. It can also download them itself: `node verify.mjs --site https://afoofa-platform.vercel.app --checkpoint <file>`.
+   Give it every monthly file, oldest first. It can also download them itself: `node verify.mjs --site https://afoofagives.org --checkpoint <file>`.
 
 To see it catch a change, edit a number in one of the files (an entry's `amountCents`, say) and run it again: it fails at that entry.
 
